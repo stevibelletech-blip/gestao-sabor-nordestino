@@ -26,6 +26,17 @@ nav button{flex:1;border:0;background:none;color:var(--mut);padding:13px 0;font-
 nav button.on{color:var(--pri);font-weight:700}
 .low{background:#fde0d4;color:#b8430f;border-radius:6px;padding:2px 6px;font-size:12px;font-weight:700}
 .hide{display:none}.err{color:var(--no);min-height:20px;font-size:14px;margin-top:6px}
+.chip{flex:0 0 auto;border:1px solid var(--bd);background:var(--c);color:var(--tx);border-radius:20px;padding:8px 14px;font-size:14px}
+.chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.pdv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:80px}
+.card{background:var(--c);border:2px solid var(--bd);border-radius:14px;padding:12px;min-height:100px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;user-select:none}
+.card.sel{border-color:var(--pri)}.card .nm{font-weight:600;font-size:15px}.card .pr{color:var(--pri);font-weight:800;margin-top:4px}
+.qb{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+.qb button{width:36px;height:36px;border-radius:50%;border:0;background:var(--pri);color:#fff;font-size:20px}
+.ed{margin-top:8px;display:flex;gap:6px}
+.cartbar{position:fixed;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom,0px));background:#4a2410;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;z-index:5}
+#sheet{position:fixed;inset:0;background:#000a;z-index:10;display:flex;align-items:flex-end}#sheet.hide{display:none}
+.sh{background:var(--bg);width:100%;max-width:720px;margin:0 auto;border-radius:18px 18px 0 0;padding:14px;max-height:92vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -40,7 +51,7 @@ nav button.on{color:var(--pri);font-weight:700}
 <div id="vApp" class="hide">
  <header><span>🌭 Gestão</span><span><span id="who" style="font-weight:400;font-size:13px"></span><button onclick="sair()">Sair</button></span></header>
  <main id="m"></main>
- <nav id="nav"></nav>
+ <div id="cart"></div><nav id="nav"></nav><div id="sheet" class="hide"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -56,9 +67,9 @@ const R=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=s=>parseFloat(String(s||"0").replace(",","."))||0;
 const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const TABS=[["resumo","📊 Resumo"],["caixa","💰 Caixa"],["estoque","📦 Estoque"],["forn","🚚 Fornec."]];
+const TABS=[["vender","🛒 Vender"],["resumo","📊 Resumo"],["caixa","💰 Caixa"],["estoque","📦 Estoque"],["forn","🚚 Fornec."]];
 const FP=["Pix","Dinheiro","Cartão","Outro"];
-let me=null,tab="resumo",D={cx:[],pr:[],fo:[]};
+let me=null,tab="vender",D={cx:[],pr:[],fo:[],it:[],vd:[]};
 
 function ver(v){$("vLogin").classList.toggle("hide",v!=="login");$("vApp").classList.toggle("hide",v!=="app")}
 async function login(){
@@ -74,18 +85,18 @@ async function start(){
  ver("app");await load();
 }
 async function load(){
- const[a,b,c]=await Promise.all([
+ const[a,b,c,e,f]=await Promise.all([
   sb.from("caixa").select("*").order("data",{ascending:false}).order("criado_em",{ascending:false}).limit(300),
   sb.from("produtos").select("*").order("nome"),
-  sb.from("fornecedores").select("*").order("nome")]);
- if(a.error||b.error||c.error)alert("Erro ao carregar os dados. Confira o banco de dados e a configuração.");
- D.cx=a.data||[];D.pr=b.data||[];D.fo=c.data||[];draw();
+  sb.from("fornecedores").select("*").order("nome"),sb.from("itens_venda").select("*").order("categoria").order("nome"),sb.from("vendas").select("*").order("criado_em",{ascending:false}).limit(300)]);
+ if(a.error||b.error||c.error||e.error||f.error)alert("Erro ao carregar os dados. Confira o banco de dados e a configuração.");
+ D.cx=a.data||[];D.pr=b.data||[];D.fo=c.data||[];D.it=e.data||[];D.vd=f.data||[];draw();
 }
 function go(t){tab=t;draw()}
 function draw(){
  $("nav").innerHTML=TABS.map(([k,n])=>`<button class="${k===tab?"on":""}" onclick="go('${k}')">${n}</button>`).join("");
- $("m").innerHTML=({resumo:vResumo,caixa:vCaixa,estoque:vEstoque,forn:vForn})[tab]();
- const d=$("cdt");if(d&&!d.value)d.value=hoje();
+ $("m").innerHTML=({vender:vVender,resumo:()=>vVendas()+vResumo(),caixa:vCaixa,estoque:vEstoque,forn:vForn})[tab]();
+ const d=$("cdt");if(d&&!d.value)d.value=hoje();cartBar();
 }
 const apagar=(t,id)=>me.papel==="dono"?` <button class="sm" onclick="del('${t}','${id}')">🗑</button>`:"";
 async function del(t,id){
@@ -162,6 +173,77 @@ async function addFo(){
  if(error)$("err").textContent="Erro: "+error.message;else load();
 }
 
+/* ---- PDV ---- */
+let cart={},cat="Todos",pay="Pix",CATS=[];
+const cartN=()=>Object.values(cart).reduce((a,b)=>a+b,0);
+const cartT=()=>Object.keys(cart).reduce((t,id)=>{const i=D.it.find(x=>x.id===id);return t+(i?+i.preco*cart[id]:0)},0);
+function setCat(i){cat=CATS[i];draw()}
+function vVender(){
+ const its=D.it.filter(i=>i.ativo!==false);CATS=["Todos",...new Set(its.map(i=>i.categoria))];
+ const l=its.filter(i=>cat==="Todos"||i.categoria===cat);
+ return `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:10px">${CATS.map((c,k)=>`<button class="chip ${c===cat?"on":""}" onclick="setCat(${k})">${esc(c)}</button>`).join("")}</div>
+ <div class="pdv">${l.map(i=>{const q=cart[i.id]||0;return `<div class="card ${q?"sel":""}" onclick="addI('${i.id}',1)"><div><div class="nm">${esc(i.nome)}</div><div class="pr">${R(i.preco)}</div></div>${q?`<div class="qb" onclick="event.stopPropagation()"><button onclick="addI('${i.id}',-1)">−</button><b>${q}</b><button onclick="addI('${i.id}',1)">+</button></div>`:""}${me.papel==="dono"?`<div class="ed" onclick="event.stopPropagation()"><button class="sm" onclick="edI('${i.id}')">✏️ Preço</button><button class="sm" onclick="fichaI('${i.id}')">🧾 Ficha</button><button class="sm" onclick="del('itens_venda','${i.id}')">🗑</button></div>`:""}</div>`}).join("")||'<div class="mut">Nenhum item cadastrado.</div>'}</div>
+ ${me.papel==="dono"?'<button class="btn" style="margin-bottom:90px" onclick="novoI()">+ Novo item</button>':""}`;
+}
+function addI(id,d){cart[id]=Math.max(0,(cart[id]||0)+d);if(!cart[id])delete cart[id];draw()}
+function cartBar(){const n=cartN();$("cart").innerHTML=tab==="vender"&&n?`<div class="cartbar"><div><b>${n}</b> ${n>1?"itens":"item"} · <b>${R(cartT())}</b></div><button class="btn" style="width:auto;margin:0;padding:10px 20px" onclick="abrir()">Finalizar</button></div>`:""}
+function abrir(){pay="Pix";const sh=$("sheet");sh.classList.remove("hide");
+ sh.innerHTML=`<div class="sh"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Finalizar venda</b><button class="sm" onclick="fechar()">✕</button></div>
+ ${Object.keys(cart).map(id=>{const i=D.it.find(x=>x.id===id);return i?`<div class="row"><span>${cart[id]}x ${esc(i.nome)}</span><span>${R(i.preco*cart[id])}</span></div>`:""}).join("")}
+ <div class="g"><input id="vc" placeholder="Cliente (opcional)"><select id="vk"><option>Balcão</option><option>Delivery</option><option>WhatsApp</option></select></div>
+ <div style="display:flex;gap:6px;margin-top:10px">${["Pix","Dinheiro","Cartão"].map(f=>`<button class="chip pp ${f===pay?"on":""}" data-f="${f}" style="flex:1" onclick="setPay('${f}')">${f}</button>`).join("")}</div>
+ <input id="vd" inputmode="decimal" placeholder="Desconto R$ (opcional)" oninput="calc()">
+ <div id="trw" class="hide"><input id="vr" inputmode="decimal" placeholder="Valor recebido R$" oninput="calc()"></div>
+ <div class="row" style="margin-top:10px"><span class="big">Total</span><span class="big" id="tot">${R(cartT())}</span></div><div class="in" id="tr"></div><div class="err" id="serr"></div>
+ <button class="btn" id="cb" onclick="confirmar()">Confirmar venda</button></div>`}
+function fechar(){$("sheet").classList.add("hide")}
+function setPay(f){pay=f;document.querySelectorAll("#sheet .pp").forEach(b=>b.classList.toggle("on",b.dataset.f===f));$("trw").classList.toggle("hide",f!=="Dinheiro");calc()}
+function calc(){const t=Math.max(cartT()-num($("vd").value),0),r=num($("vr").value);$("tot").textContent=R(t);$("tr").textContent=pay==="Dinheiro"&&r>0?(r>=t?"Troco: "+R(r-t):"Faltam "+R(t-r)):""}
+async function confirmar(){
+ const t=Math.max(cartT()-num($("vd").value),0),r=num($("vr").value);
+ if(pay==="Dinheiro"&&r>0&&r<t){$("serr").textContent="O valor recebido é menor que o total.";return}
+ const b=$("cb");b.disabled=true;
+ const{data,error}=await sb.rpc("registrar_venda",{p_cliente:$("vc").value.trim()||null,p_canal:$("vk").value,p_forma:pay,p_desconto:num($("vd").value),p_recebido:pay==="Dinheiro"&&r>0?r:null,p_itens:Object.keys(cart).map(id=>({id,qtd:cart[id]}))});
+ if(error){b.disabled=false;$("serr").textContent="Erro: "+error.message;return}
+ cart={};fechar();alert(`✅ Venda #${data} registrada!`+(pay==="Dinheiro"&&r>t?`\nTroco: ${R(r-t)}`:""));load();
+}
+async function fichaI(id){
+ const i=D.it.find(x=>x.id===id),{data}=await sb.from("fichas").select("*").eq("item_id",id),f={};
+ (data||[]).forEach(r=>f[r.produto_id]=r.qtd);
+ const sh=$("sheet");sh.classList.remove("hide");
+ sh.innerHTML=`<div class="sh"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Ficha: ${esc(i.nome)}</b><button class="sm" onclick="fechar()">✕</button></div>
+ <div class="mut" style="margin:6px 0 10px">Quanto de cada ingrediente 1 unidade vendida gasta. Deixe vazio o que não usa.</div>
+ ${D.pr.map(p=>`<div class="row"><span>${esc(p.nome)} <span class="mut">(${esc(p.unidade)})</span></span><input class="fq" data-p="${p.id}" inputmode="decimal" style="width:90px;margin:0" value="${f[p.id]||""}"></div>`).join("")||'<div class="mut">Cadastre os ingredientes na aba Estoque primeiro.</div>'}
+ <div class="err" id="serr"></div><button class="btn" onclick="salvaFicha('${id}')">Salvar ficha</button></div>`;
+}
+async function salvaFicha(id){
+ const rows=[...document.querySelectorAll(".fq")].map(e=>({item_id:id,produto_id:e.dataset.p,qtd:num(e.value)})).filter(r=>r.qtd>0);
+ let r=await sb.from("fichas").delete().eq("item_id",id);
+ if(!r.error&&rows.length)r=await sb.from("fichas").insert(rows);
+ if(r.error){$("serr").textContent="Erro: "+r.error.message;return}
+ fechar();alert("Ficha salva ✅");
+}
+async function novoI(){
+ const n=prompt("Nome do item:");if(!n)return;const p=num(prompt("Preço (R$):"));const c=prompt("Categoria (ex: Lanches, Bebidas):","Outros")||"Outros";
+ const{error}=await sb.from("itens_venda").insert({nome:n.trim(),preco:p,categoria:c.trim()});if(error)alert("Erro: "+error.message);else load();
+}
+async function edI(id){
+ const i=D.it.find(x=>x.id===id),p=prompt(`Novo preço de "${i.nome}" (R$):`,i.preco);if(p===null)return;
+ const{error}=await sb.from("itens_venda").update({preco:num(p)}).eq("id",id);if(error)alert("Erro: "+error.message);else load();
+}
+function vVendas(){
+ const h=hoje(),dia=v=>new Date(new Date(v.criado_em)-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10)===h;
+ const vs=D.vd.filter(dia),tot=vs.reduce((s,v)=>s+ +v.total,0),fp={};vs.forEach(v=>fp[v.forma_pagto]=(fp[v.forma_pagto]||0)+ +v.total);
+ return `<div class="g"><div class="box"><div class="mut">Vendas hoje</div><div class="big">${vs.length}</div><div class="mut">${R(tot)}</div></div>
+ <div class="box"><div class="mut">Ticket médio</div><div class="big">${R(vs.length?tot/vs.length:0)}</div><div class="mut">${Object.entries(fp).map(([k,v])=>k+" "+R(v)).join(" · ")||"—"}</div></div></div>
+ <div class="box"><b>Últimas vendas</b>${D.vd.slice(0,8).map(v=>`<div class="row"><div><div>#${v.numero} · ${esc(v.cliente||v.canal)}</div><div class="mut">${new Date(v.criado_em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})} · ${esc(v.canal)} · ${esc(v.forma_pagto)}</div></div><div><span class="in">${R(v.total)}</span>${me.papel==="dono"?` <button class="sm" onclick="cancVenda(${v.numero})">🗑</button>`:""}</div></div>`).join("")||'<div class="mut">Nenhuma venda ainda.</div>'}</div>`;
+}
+
+async function cancVenda(n){
+ if(!confirm(`Cancelar a venda #${n}? Ela também sai do caixa.`))return;
+ const{error}=await sb.rpc("cancelar_venda",{p_num:n});
+ if(error)alert("Erro: "+error.message);else load();
+}
 if(sb)sb.auth.getSession().then(({data})=>data.session?start():ver("login"));
 </script>
 </body>
