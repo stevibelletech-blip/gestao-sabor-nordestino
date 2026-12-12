@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Gestão · Sabor Nordestino</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#fbf1e3;--c:#fff;--tx:#2b1d12;--mut:#7a6656;--pri:#d9541e;--bd:#efdfcf;--ok:#1f8f4e;--no:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#1b130d;--c:#271b13;--tx:#f6e9dc;--mut:#b9a392;--bd:#3b2b1e;--pri:#f26a32;--ok:#4cc27f;--no:#ff6b6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding-bottom:80px}
+header{background:#4a2410;color:#f6b21b;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;align-items:center;font-weight:700}
+header button{background:none;border:1px solid #f6b21b88;color:#f6b21b;border-radius:8px;padding:6px 10px;margin-left:6px}
+main{max-width:720px;margin:0 auto;padding:12px}
+.box{background:var(--c);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input,select{width:100%;padding:11px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:16px;margin-top:8px}
+.btn{width:100%;border:0;border-radius:10px;padding:12px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;margin-top:10px}
+.sm{border:1px solid var(--bd);background:var(--c);color:var(--tx);border-radius:8px;padding:6px 10px;font-size:14px;cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px dashed var(--bd)}
+.row:last-child{border:0}
+.in{color:var(--ok);font-weight:700}.out{color:var(--no);font-weight:700}
+.mut{color:var(--mut);font-size:13px}.big{font-size:22px;font-weight:800}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--c);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;background:none;color:var(--mut);padding:13px 0;font-size:13px}
+nav button.on{color:var(--pri);font-weight:700}
+.low{background:#fde0d4;color:#b8430f;border-radius:6px;padding:2px 6px;font-size:12px;font-weight:700}
+.hide{display:none}.err{color:var(--no);min-height:20px;font-size:14px;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="vLogin" class="hide"><main><div class="box">
+ <h2>🌭 Sabor Nordestino · Gestão</h2>
+ <input id="em" type="email" placeholder="E-mail" autocomplete="username">
+ <input id="pw" type="password" placeholder="Senha" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+ <div class="err" id="lerr"></div>
+ <button class="btn" onclick="login()">Entrar</button>
+</div></main></div>
+
+<div id="vApp" class="hide">
+ <header><span>🌭 Gestão</span><span><span id="who" style="font-weight:400;font-size:13px"></span><button onclick="sair()">Sair</button></span></header>
+ <main id="m"></main>
+ <nav id="nav"></nav>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// ===== CONFIGURAÇÃO (cole aqui os dados do seu projeto Supabase) =====
+const SB_URL="https://iewiuamenmlkpaznuyro.supabase.co";
+const SB_KEY="sb_publishable_LvIjnoxMbGuqFB1oBYZYdg_BE4QgAG5";
+// =====================================================================
+let sb;
+try{sb=supabase.createClient(SB_URL,SB_KEY)}catch(e){document.body.innerHTML="<p style='padding:20px'>Falta configurar a URL e a chave do Supabase no início do arquivo.</p>"}
+const $=i=>document.getElementById(i);
+const R=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=s=>parseFloat(String(s||"0").replace(",","."))||0;
+const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const TABS=[["resumo","📊 Resumo"],["caixa","💰 Caixa"],["estoque","📦 Estoque"],["forn","🚚 Fornec."]];
+const FP=["Pix","Dinheiro","Cartão","Outro"];
+let me=null,tab="resumo",D={cx:[],pr:[],fo:[]};
+
+function ver(v){$("vLogin").classList.toggle("hide",v!=="login");$("vApp").classList.toggle("hide",v!=="app")}
+async function login(){
+ const{error}=await sb.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+ if(error)$("lerr").textContent="E-mail ou senha incorretos.";else start();
+}
+async function sair(){await sb.auth.signOut();ver("login")}
+async function start(){
+ const{data:{user}}=await sb.auth.getUser();if(!user)return ver("login");
+ const{data:p}=await sb.from("perfis").select("*").eq("id",user.id).maybeSingle();
+ me=p||{nome:user.email,papel:"funcionario"};
+ $("who").textContent=me.nome+(me.papel==="dono"?" (dono)":"");
+ ver("app");await load();
+}
+async function load(){
+ const[a,b,c]=await Promise.all([
+  sb.from("caixa").select("*").order("data",{ascending:false}).order("criado_em",{ascending:false}).limit(300),
+  sb.from("produtos").select("*").order("nome"),
+  sb.from("fornecedores").select("*").order("nome")]);
+ if(a.error||b.error||c.error)alert("Erro ao carregar os dados. Confira o banco de dados e a configuração.");
+ D.cx=a.data||[];D.pr=b.data||[];D.fo=c.data||[];draw();
+}
+function go(t){tab=t;draw()}
+function draw(){
+ $("nav").innerHTML=TABS.map(([k,n])=>`<button class="${k===tab?"on":""}" onclick="go('${k}')">${n}</button>`).join("");
+ $("m").innerHTML=({resumo:vResumo,caixa:vCaixa,estoque:vEstoque,forn:vForn})[tab]();
+ const d=$("cdt");if(d&&!d.value)d.value=hoje();
+}
+const apagar=(t,id)=>me.papel==="dono"?` <button class="sm" onclick="del('${t}','${id}')">🗑</button>`:"";
+async function del(t,id){
+ if(!confirm("Apagar este registro?"))return;
+ const{error}=await sb.from(t).delete().eq("id",id);
+ if(error)alert("Sem permissão ou erro: "+error.message);else load();
+}
+
+/* ---- Resumo ---- */
+function vResumo(){
+ const mes=hoje().slice(0,7),h=hoje();
+ const sum=(f,t)=>D.cx.filter(x=>x.tipo===t&&f(x)).reduce((s,x)=>s+ +x.valor,0);
+ const m=x=>x.data.startsWith(mes),d=x=>x.data===h;
+ const eM=sum(m,"entrada"),sM=sum(m,"saida"),eH=sum(d,"entrada"),sH=sum(d,"saida");
+ const low=D.pr.filter(p=>+p.estoque<=+p.minimo);
+ return `<div class="g">
+  <div class="box"><div class="mut">Hoje</div><div class="big ${eH-sH<0?"out":"in"}">${R(eH-sH)}</div><div class="mut">Entrou ${R(eH)} · Saiu ${R(sH)}</div></div>
+  <div class="box"><div class="mut">Este mês</div><div class="big ${eM-sM<0?"out":"in"}">${R(eM-sM)}</div><div class="mut">Entrou ${R(eM)} · Saiu ${R(sM)}</div></div></div>
+  <div class="box"><b>⚠️ Estoque baixo</b>${low.length?low.map(p=>`<div class="row"><span>${esc(p.nome)}</span><span class="low">${+p.estoque} ${esc(p.unidade)}</span></div>`).join(""):'<div class="mut">Tudo certo por aqui.</div>'}</div>`;
+}
+
+/* ---- Caixa ---- */
+function vCaixa(){
+ return `<div class="box"><b>Novo lançamento</b>
+  <div class="g"><select id="ct"><option value="entrada">Entrada</option><option value="saida">Saída</option></select><input id="cv" inputmode="decimal" placeholder="Valor R$"></div>
+  <input id="cd" placeholder="Descrição (ex: Venda balcão, Compra de pão)">
+  <div class="g"><select id="cf">${FP.map(f=>`<option>${f}</option>`).join("")}</select><input id="cdt" type="date"></div>
+  <input id="cc" placeholder="Categoria (opcional)">
+  <div class="err" id="err"></div><button class="btn" onclick="addCx()">Salvar</button></div>
+ <div class="box"><b>Últimos lançamentos</b>${D.cx.map(x=>`<div class="row"><div><div>${esc(x.descricao)}</div><div class="mut">${x.data.split("-").reverse().join("/")} · ${esc(x.forma_pagto||"")}${x.categoria?" · "+esc(x.categoria):""}</div></div><div><span class="${x.tipo==="entrada"?"in":"out"}">${x.tipo==="entrada"?"+":"−"}${R(x.valor)}</span>${apagar("caixa",x.id)}</div></div>`).join("")||'<div class="mut">Nenhum lançamento ainda.</div>'}</div>`;
+}
+async function addCx(){
+ const v=num($("cv").value),d=$("cd").value.trim();
+ if(!d||!(v>0)){$("err").textContent="Informe a descrição e um valor maior que zero.";return}
+ const{error}=await sb.from("caixa").insert({tipo:$("ct").value,descricao:d,valor:v,forma_pagto:$("cf").value,data:$("cdt").value||hoje(),categoria:$("cc").value.trim()||null});
+ if(error)$("err").textContent="Erro: "+error.message;else load();
+}
+
+/* ---- Estoque ---- */
+function vEstoque(){
+ return `<div class="box"><b>Novo produto</b>
+  <input id="pn" placeholder="Nome (ex: Pão de hot dog)">
+  <div class="g"><select id="pu"><option>un</option><option>kg</option><option>L</option><option>pct</option></select><input id="pe" inputmode="decimal" placeholder="Estoque atual"></div>
+  <div class="g"><input id="pm" inputmode="decimal" placeholder="Estoque mínimo"><input id="pc" inputmode="decimal" placeholder="Custo por unid. R$"></div>
+  <select id="pf"><option value="">Fornecedor (opcional)</option>${D.fo.map(f=>`<option value="${f.id}">${esc(f.nome)}</option>`).join("")}</select>
+  <div class="err" id="err"></div><button class="btn" onclick="addPr()">Salvar produto</button></div>
+ <div class="box"><b>Produtos</b>${D.pr.map(p=>`<div class="row"><div><div>${esc(p.nome)} ${+p.estoque<=+p.minimo?'<span class="low">baixo</span>':""}</div><div class="mut">${+p.estoque} ${esc(p.unidade)} · mín. ${+p.minimo}</div></div><div><button class="sm" onclick="mov('${p.id}',1)">+ Entrada</button> <button class="sm" onclick="mov('${p.id}',-1)">− Saída</button>${apagar("produtos",p.id)}</div></div>`).join("")||'<div class="mut">Nenhum produto cadastrado.</div>'}</div>`;
+}
+async function addPr(){
+ const n=$("pn").value.trim();if(!n){$("err").textContent="Informe o nome.";return}
+ const{error}=await sb.from("produtos").insert({nome:n,unidade:$("pu").value,estoque:num($("pe").value),minimo:num($("pm").value),custo:num($("pc").value),fornecedor_id:$("pf").value||null});
+ if(error)$("err").textContent="Erro: "+error.message;else load();
+}
+async function mov(id,s){
+ const p=D.pr.find(x=>x.id===id),q=num(prompt(`${s>0?"Entrada":"Saída"} de ${p.nome}: quantidade (${p.unidade})`));
+ if(!(q>0))return;
+ const{error}=await sb.from("movimentos_estoque").insert({produto_id:id,tipo:s>0?"entrada":"saida",qtd:s*q});
+ if(error)return alert("Erro: "+error.message);
+ if(s>0&&+p.custo>0&&confirm(`Lançar ${R(q*p.custo)} no caixa como compra?`))
+  await sb.from("caixa").insert({tipo:"saida",descricao:"Compra: "+p.nome,valor:q*p.custo,categoria:"Compras",forma_pagto:"Outro",data:hoje()});
+ load();
+}
+
+/* ---- Fornecedores ---- */
+function vForn(){
+ return `<div class="box"><b>Novo fornecedor</b>
+  <input id="fn" placeholder="Nome"><input id="ft" type="tel" placeholder="WhatsApp com DDD"><input id="fp" placeholder="O que fornece (ex: pães, refrigerantes)">
+  <div class="err" id="err"></div><button class="btn" onclick="addFo()">Salvar fornecedor</button></div>
+ <div class="box"><b>Fornecedores</b>${D.fo.map(f=>{const t=(f.telefone||"").replace(/\D/g,"");return `<div class="row"><div><div>${esc(f.nome)}</div><div class="mut">${esc(f.produtos||"")}</div></div><div>${t?`<a class="sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${t.length<=11?"55"+t:t}">WhatsApp</a>`:""}${apagar("fornecedores",f.id)}</div></div>`}).join("")||'<div class="mut">Nenhum fornecedor cadastrado.</div>'}</div>`;
+}
+async function addFo(){
+ const n=$("fn").value.trim();if(!n){$("err").textContent="Informe o nome.";return}
+ const{error}=await sb.from("fornecedores").insert({nome:n,telefone:$("ft").value.trim()||null,produtos:$("fp").value.trim()||null});
+ if(error)$("err").textContent="Erro: "+error.message;else load();
+}
+
+if(sb)sb.auth.getSession().then(({data})=>data.session?start():ver("login"));
+</script>
+</body>
+</html>
